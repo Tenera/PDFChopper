@@ -39,9 +39,13 @@ fn page_count(path: &Path, status: &mut Status) -> Option<u32> {
     }
 }
 
-fn run(status: &mut Status, ok: &str, r: Result<(), Box<dyn Error>>) {
+fn run(status: &mut Status, ok: &str, r: Result<pdf::Warnings, Box<dyn Error>>) {
     match r {
-        Ok(()) => status.ok(ok),
+        Ok(w) if w.is_empty() => status.ok(ok),
+        Ok(w) => {
+            let more = if w.len() > 1 { format!(" (+{} more)", w.len() - 1) } else { String::new() };
+            status.warn(format!("{ok}, but: {}{more}", w[0]));
+        }
         Err(e) => status.err(format!("Error: {e}")),
     }
 }
@@ -275,7 +279,7 @@ impl FileList {
         action: &str,
         default_name: &str,
         reorderable: bool,
-        run_fn: fn(&[Source], &Path) -> Result<(), Box<dyn Error>>,
+        run_fn: fn(&[Source], &Path) -> Result<pdf::Warnings, Box<dyn Error>>,
     ) {
         list_layout(
             ui,
@@ -347,7 +351,9 @@ impl Split {
             |ui, s| {
                 if side_button(ui, "Add", s.file.is_some()) {
                     if let (Some(f), Some(out)) = (&s.file, pdf_dialog().set_file_name("Extract.pdf").save_file()) {
-                        if s.extracts.iter().any(|e| e.path == out) {
+                        if pdf::same_file(&f.path, &out) {
+                            status.warn("An extract cannot overwrite the file being split.");
+                        } else if s.extracts.iter().any(|e| pdf::same_file(&e.path, &out)) {
                             status.warn("A file with the same path is already in the list of extracts.");
                         } else {
                             s.extracts.push(Entry::new(out, f.pages));

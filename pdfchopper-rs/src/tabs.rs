@@ -150,12 +150,29 @@ fn list_layout<S>(
     });
 }
 
+/// Move the selected item one step (-1 = up, +1 = down); the selection follows it.
+fn move_selected<T>(items: &mut [T], sel: &mut Option<usize>, delta: isize) {
+    let Some(i) = sel.filter(|&i| i < items.len()) else { return };
+    let j = i as isize + delta;
+    if j < 0 || j as usize >= items.len() {
+        return;
+    }
+    items.swap(i, j as usize);
+    *sel = Some(j as usize);
+}
+
+fn delete_selected<T>(items: &mut Vec<T>, sel: &mut Option<usize>) {
+    if let Some(i) = sel.filter(|&i| i < items.len()) {
+        items.remove(i);
+    }
+    *sel = None;
+}
+
 /// Delete / Delete all (/ Up / Down) buttons for a list, in the Avalonia order.
 fn list_buttons<T>(ui: &mut Ui, items: &mut Vec<T>, sel: &mut Option<usize>, reorderable: bool) {
     let i = sel.filter(|&i| i < items.len());
     if side_button(ui, "Delete", i.is_some()) {
-        items.remove(i.unwrap());
-        *sel = None;
+        delete_selected(items, sel);
     }
     if side_button(ui, "Delete all", !items.is_empty()) {
         items.clear();
@@ -163,14 +180,10 @@ fn list_buttons<T>(ui: &mut Ui, items: &mut Vec<T>, sel: &mut Option<usize>, reo
     }
     if reorderable {
         if side_button(ui, "Up", i.is_some_and(|i| i > 0)) {
-            let i = i.unwrap();
-            items.swap(i, i - 1);
-            *sel = Some(i - 1);
+            move_selected(items, sel, -1);
         }
         if side_button(ui, "Down", i.is_some_and(|i| i + 1 < items.len())) {
-            let i = i.unwrap();
-            items.swap(i, i + 1);
-            *sel = Some(i + 1);
+            move_selected(items, sel, 1);
         }
     }
 }
@@ -271,16 +284,31 @@ pub struct FileList {
     sel: Option<usize>,
 }
 
+/// What differs between the Merge and Interleave tabs.
+pub struct Mode {
+    intro: &'static str,
+    action: &'static str,
+    default_name: &'static str,
+    reorderable: bool,
+    run: fn(&[Source], &Path) -> Result<pdf::Warnings, Box<dyn Error>>,
+}
+
+pub const MERGE: Mode =
+    Mode { intro: "", action: "Merge", default_name: "Merged.pdf", reorderable: true, run: pdf::merge };
+
+pub const INTERLEAVE: Mode = Mode {
+    intro: "Interleave the pages of multiple PDF documents:",
+    action: "Interleave",
+    default_name: "Interleaved.pdf",
+    reorderable: false,
+    run: pdf::interleave,
+};
+
 impl FileList {
-    fn ui(
-        &mut self,
-        ui: &mut Ui,
-        status: &mut Status,
-        action: &str,
-        default_name: &str,
-        reorderable: bool,
-        run_fn: fn(&[Source], &Path) -> Result<pdf::Warnings, Box<dyn Error>>,
-    ) {
+    pub fn ui(&mut self, ui: &mut Ui, status: &mut Status, mode: &Mode) {
+        if !mode.intro.is_empty() {
+            ui.label(mode.intro);
+        }
         list_layout(
             ui,
             self,
@@ -293,38 +321,19 @@ impl FileList {
                         }
                     }
                 }
-                list_buttons(ui, &mut s.items, &mut s.sel, reorderable);
+                list_buttons(ui, &mut s.items, &mut s.sel, mode.reorderable);
             },
         );
-        if primary_button(ui, action, self.items.len() > 1) {
-            if let Some(out) = pdf_dialog().set_file_name(default_name).save_file() {
+        if primary_button(ui, mode.action, self.items.len() > 1) {
+            if let Some(out) = pdf_dialog().set_file_name(mode.default_name).save_file() {
                 let sources: Vec<Source> = self
                     .items
                     .iter()
                     .map(|e| Source { path: &e.path, start: e.start, end: e.end })
                     .collect();
-                run(status, &format!("{action} completed successfully"), run_fn(&sources, &out));
+                run(status, &format!("{} completed successfully", mode.action), (mode.run)(&sources, &out));
             }
         }
-    }
-}
-
-#[derive(Default)]
-pub struct Merge(pub FileList);
-
-impl Merge {
-    pub fn ui(&mut self, ui: &mut Ui, status: &mut Status) {
-        self.0.ui(ui, status, "Merge", "Merged.pdf", true, pdf::merge);
-    }
-}
-
-#[derive(Default)]
-pub struct Interleave(pub FileList);
-
-impl Interleave {
-    pub fn ui(&mut self, ui: &mut Ui, status: &mut Status) {
-        ui.label("Interleave the pages of multiple PDF documents:");
-        self.0.ui(ui, status, "Interleave", "Interleaved.pdf", false, pdf::interleave);
     }
 }
 
@@ -366,8 +375,11 @@ impl Split {
         let ready = self.file.is_some() && !self.extracts.is_empty();
         if primary_button(ui, "Split", ready) {
             let input = &self.file.as_ref().unwrap().path;
-            let extracts: Vec<(&Path, u32, u32)> =
-                self.extracts.iter().map(|e| (e.path.as_path(), e.start, e.end)).collect();
+            let extracts: Vec<Source> = self
+                .extracts
+                .iter()
+                .map(|e| Source { path: &e.path, start: e.start, end: e.end })
+                .collect();
             run(status, "File split successfully", pdf::split(input, &extracts));
         }
     }
@@ -502,4 +514,47 @@ pub fn about(ui: &mut Ui, logo: &mut Option<egui::TextureHandle>) {
         ui.label("Released \"as is\" and free to use.");
         ui.weak(format!("version {}", env!("CARGO_PKG_VERSION")));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_selected_swaps_and_the_selection_follows() {
+        let mut v = vec!['a', 'b', 'c'];
+        let mut sel = Some(1);
+        move_selected(&mut v, &mut sel, -1);
+        assert_eq!((v.as_slice(), sel), (['b', 'a', 'c'].as_slice(), Some(0)));
+        move_selected(&mut v, &mut sel, 1);
+        move_selected(&mut v, &mut sel, 1);
+        assert_eq!((v.as_slice(), sel), (['a', 'c', 'b'].as_slice(), Some(2)));
+    }
+
+    #[test]
+    fn move_selected_stops_at_the_ends_and_ignores_no_or_stale_selection() {
+        let mut v = vec![1, 2];
+        let mut sel = Some(0);
+        move_selected(&mut v, &mut sel, -1);
+        assert_eq!((v.as_slice(), sel), ([1, 2].as_slice(), Some(0)));
+        sel = Some(1);
+        move_selected(&mut v, &mut sel, 1);
+        assert_eq!((v.as_slice(), sel), ([1, 2].as_slice(), Some(1)));
+        sel = None;
+        move_selected(&mut v, &mut sel, 1);
+        sel = Some(9); // stale index after the list shrank
+        move_selected(&mut v, &mut sel, -1);
+        assert_eq!(v, [1, 2]);
+    }
+
+    #[test]
+    fn delete_selected_removes_the_item_and_clears_the_selection() {
+        let mut v = vec!['a', 'b', 'c'];
+        let mut sel = Some(1);
+        delete_selected(&mut v, &mut sel);
+        assert_eq!((v.as_slice(), sel), (['a', 'c'].as_slice(), None));
+        sel = Some(7); // stale: nothing removed
+        delete_selected(&mut v, &mut sel);
+        assert_eq!((v.len(), sel), (2, None));
+    }
 }

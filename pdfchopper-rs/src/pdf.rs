@@ -81,23 +81,23 @@ fn interleave_picks(sources: &[Source]) -> Vec<Pick> {
     picks
 }
 
-/// Write one output file per extract. The input is parsed once.
-pub fn split(input: &Path, extracts: &[(&Path, u32, u32)]) -> Res<Warnings> {
+/// Write one output file per extract (`path` is the output file). The input is parsed once.
+pub fn split(input: &Path, extracts: &[Source]) -> Res<Warnings> {
     // Check everything before writing anything: an extract on top of the input (or of another
     // extract) would destroy data.
-    for (i, &(out, ..)) in extracts.iter().enumerate() {
-        if same_file(out, input) {
-            return Err(format!("Extract '{}' would overwrite the file being split.", name(out)).into());
+    for (i, e) in extracts.iter().enumerate() {
+        if same_file(e.path, input) {
+            return Err(format!("Extract '{}' would overwrite the file being split.", name(e.path)).into());
         }
-        if extracts[..i].iter().any(|&(p, ..)| same_file(p, out)) {
-            return Err(format!("'{}' is listed twice; the second extract would overwrite the first.", name(out)).into());
+        if extracts[..i].iter().any(|p| same_file(p.path, e.path)) {
+            return Err(format!("'{}' is listed twice; the second extract would overwrite the first.", name(e.path)).into());
         }
     }
     let loaded = load_all(&[input])?;
     let mut warnings = Warnings::new();
-    for &(out, start, end) in extracts {
-        let picks: Vec<Pick> = (start..=end).map(|n| pick(0, n)).collect();
-        warnings.extend(write(loaded.clone(), &picks, out)?);
+    for e in extracts {
+        let picks: Vec<Pick> = (e.start..=e.end).map(|n| pick(0, n)).collect();
+        warnings.extend(write(loaded.clone(), &picks, e.path)?);
     }
     Ok(warnings)
 }
@@ -485,7 +485,7 @@ mod tests {
     fn split_writes_each_extract() {
         let a = make_pdf("p1", &[1, 2, 3, 4], false);
         let (o1, o2) = (out("p-out1"), out("p-out2"));
-        split(&a, &[(&o1, 1, 2), (&o2, 3, 4)]).unwrap();
+        split(&a, &[Source { path: &o1, start: 1, end: 2 }, Source { path: &o2, start: 3, end: 4 }]).unwrap();
         assert_eq!(ids(&o1), [1, 2]);
         assert_eq!(ids(&o2), [3, 4]);
     }
@@ -651,7 +651,11 @@ mod regressions {
     fn split_parses_the_input_once() {
         let a = write_file("sp", &pages_pdf(6, None));
         let outs: Vec<PathBuf> = (0..6).map(|i| tmp(&format!("sp-out{i}"))).collect();
-        let extracts: Vec<(&Path, u32, u32)> = outs.iter().enumerate().map(|(i, p)| (p.as_path(), i as u32 + 1, i as u32 + 1)).collect();
+        let extracts: Vec<Source> = outs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Source { path: p, start: i as u32 + 1, end: i as u32 + 1 })
+            .collect();
         let before = LOADS.with(|c| c.get());
         split(&a, &extracts).unwrap();
         assert_eq!(LOADS.with(|c| c.get()) - before, 1);
@@ -662,7 +666,7 @@ mod regressions {
     fn split_refuses_an_extract_on_top_of_the_input() {
         let a = write_file("so", &pages_pdf(4, None));
         let o2 = tmp("so-out2");
-        let err = split(&a, &[(a.as_path(), 1, 2), (o2.as_path(), 3, 4)]).unwrap_err();
+        let err = split(&a, &[Source { path: &a, start: 1, end: 2 }, Source { path: &o2, start: 3, end: 4 }]).unwrap_err();
         assert!(err.to_string().contains("overwrite"), "{err}");
         assert_eq!(widths(&a), [1, 2, 3, 4], "the input must be untouched");
         assert!(!o2.exists(), "nothing may be written when the request is refused");
@@ -672,7 +676,7 @@ mod regressions {
     fn split_refuses_the_same_extract_twice() {
         let a = write_file("sd", &pages_pdf(4, None));
         let o = tmp("sd-out");
-        let err = split(&a, &[(o.as_path(), 1, 2), (o.as_path(), 3, 4)]).unwrap_err();
+        let err = split(&a, &[Source { path: &o, start: 1, end: 2 }, Source { path: &o, start: 3, end: 4 }]).unwrap_err();
         assert!(err.to_string().contains("twice"), "{err}");
     }
 

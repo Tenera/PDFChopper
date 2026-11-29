@@ -58,10 +58,10 @@ const TABS: [(Tab, &str); 6] = [
 struct App {
     tab: Tab,
     status: Status,
-    merge: tabs::Merge,
+    merge: tabs::FileList,
     split: tabs::Split,
     rotate: tabs::Rotate,
-    interleave: tabs::Interleave,
+    interleave: tabs::FileList,
     reorder: tabs::Reorder,
     logo: Option<egui::TextureHandle>,
 }
@@ -180,10 +180,10 @@ impl eframe::App for App {
             });
             ui.add_space(10.0);
             match self.tab {
-                Tab::Merge => self.merge.ui(ui, &mut self.status),
+                Tab::Merge => self.merge.ui(ui, &mut self.status, &tabs::MERGE),
                 Tab::Split => self.split.ui(ui, &mut self.status),
                 Tab::Rotate => self.rotate.ui(ui, &mut self.status),
-                Tab::Interleave => self.interleave.ui(ui, &mut self.status),
+                Tab::Interleave => self.interleave.ui(ui, &mut self.status, &tabs::INTERLEAVE),
                 Tab::Reorder => self.reorder.ui(ui, &mut self.status),
                 Tab::About => tabs::about(ui, &mut self.logo),
             }
@@ -199,6 +199,16 @@ fn window_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    // Release builds abort on panic and have no console: tell the user instead of vanishing silently.
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        previous(info);
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("PDF Chopper stopped unexpectedly")
+            .set_description(info.to_string())
+            .show();
+    }));
     eframe::run_native(
         "PDF Chopper",
         eframe::NativeOptions {

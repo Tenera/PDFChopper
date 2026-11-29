@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "x11", "glow"] }
+eframe = "0.37.0"
 image = { version = "0.25.10", default-features = false, features = ["ico"] }
 lopdf = { version = "0.47.0", default-features = false }
 rfd = "0.18.0"

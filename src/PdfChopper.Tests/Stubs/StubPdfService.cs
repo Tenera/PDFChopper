@@ -21,5 +21,5 @@ public class StubPdfService : IPdfService
     public void Split(string inputPath, IReadOnlyList<PdfFileExtract> extracts) => ThrowIfConfigured();
     public void Rotate(string inputPath, IReadOnlyList<PdfFileRotation> parts, string outputPath) => ThrowIfConfigured();
     public void Interleave(IReadOnlyList<PdfFile> files, string outputPath) => ThrowIfConfigured();
-    public void Reorder(string inputPath, string outputPath) => ThrowIfConfigured();
+    public void Reorder(string rectoPath, string versoPath, string outputPath) => ThrowIfConfigured();
 }

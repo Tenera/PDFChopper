@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using FluentAssertions;
 using PdfChopper.Services;
 using PdfSharp.Drawing;
@@ -39,59 +40,46 @@ public class PdfServiceReorderTests : IDisposable
         return doc.Pages[pageIndex].Width.Point;
     }
 
-    [Fact]
-    public void Reorder_SinglePage_ReturnsUnchanged()
+    private string Out => Path.Combine(_tempDir, "reordered.pdf");
+
+    private double[] Widths(string path)
     {
-        var input = CreateIdentifiablePdf(1);
-        var output = Path.Combine(_tempDir, "reordered.pdf");
+        using var doc = PdfReader.Open(path, PdfDocumentOpenMode.Import);
+        return doc.Pages.Cast<PdfPage>().Select(p => p.Width.Point).ToArray();
+    }
 
-        _sut.Reorder(input, output);
-
-        TestHelper.GetPageCount(output).Should().Be(1);
-        GetPageWidth(output, 0).Should().Be(101);
+    // Recto = pages 1,3,5.. ; verso = even pages in reverse. Page n has width 100+n.
+    private string Pdf(params int[] pageNumbers)
+    {
+        var path = Path.Combine(_tempDir, $"{Guid.NewGuid()}.pdf");
+        using var doc = new PdfDocument();
+        foreach (var n in pageNumbers)
+            doc.AddPage(new PdfPage { Width = XUnit.FromPoint(100 + n) });
+        doc.Save(path);
+        return path;
     }
 
     [Fact]
-    public void Reorder_TwoPages_InterleavesCorrectly()
+    public void Reorder_EqualCounts_InterleavesCorrectly()
     {
-        var input = CreateIdentifiablePdf(2);
-        var output = Path.Combine(_tempDir, "reordered.pdf");
+        _sut.Reorder(Pdf(1, 3, 5), Pdf(6, 4, 2), Out);
 
-        _sut.Reorder(input, output);
-
-        TestHelper.GetPageCount(output).Should().Be(2);
-        GetPageWidth(output, 0).Should().Be(101);
-        GetPageWidth(output, 1).Should().Be(102);
+        Widths(Out).Should().Equal(101, 102, 103, 104, 105, 106);
     }
 
     [Fact]
-    public void Reorder_EvenPageCount_InterleavesCorrectly()
+    public void Reorder_VersoOneShorter_InterleavesCorrectly()
     {
-        var input = CreateIdentifiablePdf(4);
-        var output = Path.Combine(_tempDir, "reordered.pdf");
+        _sut.Reorder(Pdf(1, 3, 5), Pdf(4, 2), Out);
 
-        _sut.Reorder(input, output);
-
-        TestHelper.GetPageCount(output).Should().Be(4);
-        GetPageWidth(output, 0).Should().Be(101);
-        GetPageWidth(output, 1).Should().Be(104);
-        GetPageWidth(output, 2).Should().Be(102);
-        GetPageWidth(output, 3).Should().Be(103);
+        Widths(Out).Should().Equal(101, 102, 103, 104, 105);
     }
 
     [Fact]
-    public void Reorder_OddPageCount_InterleavesCorrectly()
+    public void Reorder_MismatchedCounts_Throws()
     {
-        var input = CreateIdentifiablePdf(5);
-        var output = Path.Combine(_tempDir, "reordered.pdf");
+        var act = () => _sut.Reorder(Pdf(1, 3, 5), Pdf(2), Out);
 
-        _sut.Reorder(input, output);
-
-        TestHelper.GetPageCount(output).Should().Be(5);
-        GetPageWidth(output, 0).Should().Be(101);
-        GetPageWidth(output, 1).Should().Be(105);
-        GetPageWidth(output, 2).Should().Be(102);
-        GetPageWidth(output, 3).Should().Be(104);
-        GetPageWidth(output, 4).Should().Be(103);
+        act.Should().Throw<InvalidOperationException>();
     }
 }

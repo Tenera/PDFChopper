@@ -412,10 +412,20 @@ public class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
-    public void ReorderCommand_EnabledWhenFileSelected()
+    public void ReorderCommand_DisabledWhenOnlyRectoSelected()
     {
         var vm = CreateViewModel();
-        vm.FileToReorder = new PdfFile("test.pdf", 5);
+        vm.RectoFile = new PdfFile("recto.pdf", 3);
+
+        vm.ReorderCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public void ReorderCommand_EnabledWhenBothFilesSelected()
+    {
+        var vm = CreateViewModel();
+        vm.RectoFile = new PdfFile("recto.pdf", 3);
+        vm.VersoFile = new PdfFile("verso.pdf", 3);
 
         vm.ReorderCommand.CanExecute(null).Should().BeTrue();
     }
@@ -612,27 +622,27 @@ public class MainWindowViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task SetReorderFile_ShowsErrorForInvalidFile()
+    public async Task SetRectoFile_ShowsErrorForInvalidFile()
     {
         var (vm, dialog, pdfService) = CreateViewModelWithStubs();
         pdfService.ExceptionToThrow = new InvalidOperationException("bad pdf");
 
-        await vm.SetReorderFile("bad.pdf");
+        await vm.SetRectoFile("bad.pdf");
 
-        vm.FileToReorder.Should().BeNull();
+        vm.RectoFile.Should().BeNull();
         dialog.Calls.Should().ContainSingle()
             .Which.Type.Should().Be("Error");
     }
 
     [AvaloniaFact]
-    public async Task SetReorderFile_SetsFileOnSuccess()
+    public async Task SetVersoFile_SetsFileOnSuccess()
     {
         var (vm, dialog, _) = CreateViewModelWithStubs();
 
-        await vm.SetReorderFile("good.pdf");
+        await vm.SetVersoFile("good.pdf");
 
-        vm.FileToReorder.Should().NotBeNull();
-        vm.FileToReorder!.FilePath.Should().Be("good.pdf");
+        vm.VersoFile.Should().NotBeNull();
+        vm.VersoFile!.FilePath.Should().Be("good.pdf");
         dialog.Calls.Should().BeEmpty();
     }
 

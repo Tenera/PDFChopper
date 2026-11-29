@@ -10,5 +10,5 @@ public interface IPdfService
     void Split(string inputPath, IReadOnlyList<PdfFileExtract> extracts);
     void Rotate(string inputPath, IReadOnlyList<PdfFileRotation> parts, string outputPath);
     void Interleave(IReadOnlyList<PdfFile> files, string outputPath);
-    void Reorder(string inputPath, string outputPath);
+    void Reorder(string rectoPath, string versoPath, string outputPath);
 }

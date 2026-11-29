@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using PdfChopper.Models;
 using PdfSharp.Pdf;
@@ -106,17 +107,20 @@ public class PdfService : IPdfService
         }
     }
 
-    public void Reorder(string inputPath, string outputPath)
+    public void Reorder(string rectoPath, string versoPath, string outputPath)
     {
-        using var inputDocument = PdfReader.Open(inputPath, PdfDocumentOpenMode.Import);
+        using var recto = PdfReader.Open(rectoPath, PdfDocumentOpenMode.Import);
+        using var verso = PdfReader.Open(versoPath, PdfDocumentOpenMode.Import);
+        if (verso.PageCount != recto.PageCount && verso.PageCount != recto.PageCount - 1)
+            throw new InvalidOperationException(
+                $"Recto has {recto.PageCount} pages, so verso must have {recto.PageCount} or {recto.PageCount - 1} pages (found {verso.PageCount}).");
+
         using var outputDocument = new PdfDocument();
-        var isEven = inputDocument.PageCount % 2 == 0;
-        var middle = isEven ? inputDocument.PageCount / 2 : (inputDocument.PageCount / 2) + 1;
-        for (var i = 0; i < middle; i++)
+        for (var i = 0; i < recto.PageCount; i++)
         {
-            outputDocument.Pages.Add(inputDocument.Pages[i]);
-            if (i < middle - 1 || i == middle - 1 && isEven)
-                outputDocument.Pages.Add(inputDocument.Pages[inputDocument.PageCount - i - 1]);
+            outputDocument.Pages.Add(recto.Pages[i]);
+            if (i < verso.PageCount)
+                outputDocument.Pages.Add(verso.Pages[verso.PageCount - i - 1]);
         }
         outputDocument.Save(outputPath);
     }

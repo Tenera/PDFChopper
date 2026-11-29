@@ -203,38 +203,60 @@
         </TabItem>
 
         <TabItem Header="Reorder">
-            <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" Margin="0 4 0 8">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" Margin="0 4 0 8">
                 <StackPanel Grid.Row="0" Orientation="Vertical" Margin="4">
                     <Label>Reorder the pages of a recto-verso PDF document after scanning:</Label>
-                    <Label>* First part: Scan document with auto feeder => Odd pages (1, 3, 5, ...)</Label>
-                    <Label>* Second part: Scan document as it comes out after the first scan => even pages in reverse order (10, 8, 6, ...)</Label>
-                    <Label>Clicking the Reorder button will reorder the pages correctly if you followed the previous steps.</Label>
+                    <Label>* Recto scan: Scan document with auto feeder => Odd pages (1, 3, 5, ...)</Label>
+                    <Label>* Verso scan: Scan document as it comes out after the first scan => even pages in reverse order (10, 8, 6, ...)</Label>
+                    <Label>Select both files and click the Reorder button to merge them in the correct order.</Label>
                 </StackPanel>
 
                 <Border Grid.Row="1" BorderThickness="1"
                         BorderBrush="DarkGray" Margin="4"
                         Grid.ColumnSpan="2">
                     <Grid RowDefinitions="Auto,*" Margin="4">
-                        <TextBlock Text="File to reorder" FontWeight="Bold" Margin="4"/>
+                        <TextBlock Text="Recto file (odd pages)" FontWeight="Bold" Margin="4"/>
                         <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto"
                               RowDefinitions="Auto,Auto">
                             <Label Content="Path:" Margin="4"  VerticalAlignment="Center"/>
                             <TextBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" Margin="4" IsReadOnly="True"
-                                     Text="{Binding FileToReorder.FilePath, Mode=OneWay}" />
-                            <Button Command="{Binding SelectReorderFileCommand}" Content="..."
+                                     Text="{Binding RectoFile.FilePath, Mode=OneWay}" />
+                            <Button Command="{Binding SelectRectoFileCommand}" Content="..."
                                     Grid.Column="5" Margin="4 0" Width="40"/>
                             <Label Grid.Row="1" Content="Filename:" Margin="4"  VerticalAlignment="Center"/>
                             <TextBox Grid.Row="1" Grid.Column="1" Margin="4" IsReadOnly="True"
-                                     Text="{Binding FileToReorder.FileName, Mode=OneWay}"/>
+                                     Text="{Binding RectoFile.FileName, Mode=OneWay}"/>
                             <Label Grid.Row="1" Grid.Column="2" Content="# pages:" Margin="4" VerticalAlignment="Center" />
                             <TextBox Grid.Row="1" Grid.Column="3" Margin="4" IsReadOnly="True" Width="40"
-                                     Text="{Binding FileToReorder.PageCount, Mode=OneWay}"/>
+                                     Text="{Binding RectoFile.PageCount, Mode=OneWay}"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="2" BorderThickness="1"
+                        BorderBrush="DarkGray" Margin="4"
+                        Grid.ColumnSpan="2">
+                    <Grid RowDefinitions="Auto,*" Margin="4">
+                        <TextBlock Text="Verso file (even pages, reverse order)" FontWeight="Bold" Margin="4"/>
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto"
+                              RowDefinitions="Auto,Auto">
+                            <Label Content="Path:" Margin="4"  VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" Margin="4" IsReadOnly="True"
+                                     Text="{Binding VersoFile.FilePath, Mode=OneWay}" />
+                            <Button Command="{Binding SelectVersoFileCommand}" Content="..."
+                                    Grid.Column="5" Margin="4 0" Width="40"/>
+                            <Label Grid.Row="1" Content="Filename:" Margin="4"  VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="1" Grid.Column="1" Margin="4" IsReadOnly="True"
+                                     Text="{Binding VersoFile.FileName, Mode=OneWay}"/>
+                            <Label Grid.Row="1" Grid.Column="2" Content="# pages:" Margin="4" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="1" Grid.Column="3" Margin="4" IsReadOnly="True" Width="40"
+                                     Text="{Binding VersoFile.PageCount, Mode=OneWay}"/>
                         </Grid>
                     </Grid>
                 </Border>
 
                 <Button Classes="action" Command="{Binding ReorderCommand}" Content="Reorder" VerticalAlignment="Top"
-                        Grid.Row="2" Grid.Column="0" HorizontalAlignment="Left" />
+                        Grid.Row="3" Grid.Column="0" HorizontalAlignment="Left" />
             </Grid>
         </TabItem>
 

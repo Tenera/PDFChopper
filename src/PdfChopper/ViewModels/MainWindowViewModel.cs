@@ -446,44 +446,66 @@ public partial class MainWindowViewModel : ObservableObject
     #region Reorder
 
     [ObservableProperty]
-    private PdfFile? _fileToReorder;
+    private PdfFile? _rectoFile;
 
-    partial void OnFileToReorderChanged(PdfFile? value)
+    [ObservableProperty]
+    private PdfFile? _versoFile;
+
+    partial void OnRectoFileChanged(PdfFile? value) => NotifyReorderChanged();
+
+    partial void OnVersoFileChanged(PdfFile? value) => NotifyReorderChanged();
+
+    private void NotifyReorderChanged()
     {
         OnPropertyChanged(nameof(CanReorder));
         ReorderCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
-    public async Task SelectReorderFile()
+    public async Task SelectRectoFile()
     {
-        if (StorageProvider is not { CanOpen: true } provider) return;
+        var filePath = await PickReorderFile("Select recto file (odd pages)");
+        if (filePath is not null)
+            await SetRectoFile(filePath);
+    }
+
+    [RelayCommand]
+    public async Task SelectVersoFile()
+    {
+        var filePath = await PickReorderFile("Select verso file (even pages, reverse order)");
+        if (filePath is not null)
+            await SetVersoFile(filePath);
+    }
+
+    private async Task<string?> PickReorderFile(string title)
+    {
+        if (StorageProvider is not { CanOpen: true } provider) return null;
 
         var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Select file to reorder",
+            Title = title,
             AllowMultiple = false,
             FileTypeFilter = [PdfFileType]
         });
 
-        if (files.Count > 0)
-        {
-            var filePath = files[0].TryGetLocalPath();
-            if (filePath is not null)
-                await SetReorderFile(filePath);
-        }
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
-    internal async Task SetReorderFile(string filepath)
+    internal async Task SetRectoFile(string filepath) => RectoFile = await LoadReorderFile(filepath) ?? RectoFile;
+
+    internal async Task SetVersoFile(string filepath) => VersoFile = await LoadReorderFile(filepath) ?? VersoFile;
+
+    private async Task<PdfFile?> LoadReorderFile(string filepath)
     {
         try
         {
             var pageCount = await Task.Run(() => _pdfService.GetPageCount(filepath));
-            FileToReorder = new PdfFile(filepath, pageCount);
+            return new PdfFile(filepath, pageCount);
         }
         catch (Exception ex)
         {
             _dialogService.ShowError("Invalid file", $"Could not open the selected file: {ex.Message}");
+            return null;
         }
     }
 
@@ -491,7 +513,7 @@ public partial class MainWindowViewModel : ObservableObject
     public async Task Reorder()
     {
         if (StorageProvider is not { CanSave: true } provider) return;
-        if (FileToReorder is null) return;
+        if (RectoFile is null || VersoFile is null) return;
 
         var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -499,7 +521,7 @@ public partial class MainWindowViewModel : ObservableObject
             DefaultExtension = "pdf",
             FileTypeChoices = [PdfFileType],
             ShowOverwritePrompt = true,
-            SuggestedFileName = Path.GetFileNameWithoutExtension(FileToReorder.FilePath) + "_reordered.pdf"
+            SuggestedFileName = Path.GetFileNameWithoutExtension(RectoFile.FilePath) + "_reordered.pdf"
         });
 
         var filePath = file?.TryGetLocalPath();
@@ -507,7 +529,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         try
         {
-            await Task.Run(() => _pdfService.Reorder(FileToReorder.FilePath, filePath));
+            await Task.Run(() => _pdfService.Reorder(RectoFile.FilePath, VersoFile.FilePath, filePath));
             _dialogService.ShowSuccess("Reorder successful", "File reordered successfully");
         }
         catch (Exception ex)
@@ -516,7 +538,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    public bool CanReorder => FileToReorder is not null;
+    public bool CanReorder => RectoFile is not null && VersoFile is not null;
 
     #endregion
 

@@ -1,5 +1,5 @@
-// No console window in release builds (debug builds keep it for panic output).
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Never open a console window (also for `cargo run`); ignored on non-Windows targets.
+#![windows_subsystem = "windows"]
 
 mod pdf;
 mod tabs;

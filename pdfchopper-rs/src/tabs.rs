@@ -1,6 +1,6 @@
 use crate::pdf::{self, Source};
-use crate::{ACCENT, Status};
-use eframe::egui::{self, Align, Align2, Button, ComboBox, DragValue, FontId, Layout, RichText, Sense, TextEdit, Ui, vec2};
+use crate::{ACCENT, Status, bold};
+use eframe::egui::{self, Align, Align2, Button, ComboBox, DragValue, FontId, Layout, Sense, TextEdit, Ui, vec2};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +48,7 @@ fn run(status: &mut Status, ok: &str, r: Result<(), Box<dyn Error>>) {
 
 /// Action button, bottom-left of a tab (like the Avalonia version).
 fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
-    let b = Button::new(RichText::new(text).strong().color(egui::Color32::WHITE)).fill(ACCENT);
+    let b = Button::new(bold(text).color(egui::Color32::WHITE)).fill(ACCENT);
     ui.add_enabled(enabled, |ui: &mut Ui| ui.add_sized([BTN_W, 32.0], b)).clicked()
 }
 
@@ -66,7 +66,7 @@ fn cell<R>(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 fn header(ui: &mut Ui, w: f32, text: &str) {
-    cell(ui, w, |ui| ui.label(RichText::new(text).strong()));
+    cell(ui, w, |ui| ui.label(bold(text)));
 }
 
 /// Selectable, left-aligned, clipped text row. Returns true when clicked.
@@ -95,7 +95,7 @@ fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
         .inner_margin(10)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).strong());
+            ui.label(bold(title));
             add(ui);
         });
 }

@@ -66,7 +66,37 @@ struct App {
     logo: Option<egui::TextureHandle>,
 }
 
+/// Quicksand Medium everywhere (Avalonia/SukiUI look); egui's default fonts stay as fallback for symbols.
+fn fonts(ctx: &egui::Context) {
+    use egui::{FontData, FontDefinitions, FontFamily};
+    use std::sync::Arc;
+    let mut f = FontDefinitions::default();
+    f.font_data.insert(
+        "quicksand".into(),
+        Arc::new(FontData::from_static(include_bytes!("../assets/fonts/Quicksand-Medium.ttf"))),
+    );
+    f.font_data.insert(
+        "quicksand-bold".into(),
+        Arc::new(FontData::from_static(include_bytes!("../assets/fonts/Quicksand-Bold.ttf"))),
+    );
+    let fallback = f.families[&FontFamily::Proportional].clone();
+    let with = |first: &str| {
+        let mut v = vec![first.to_owned()];
+        v.extend(fallback.iter().cloned());
+        v
+    };
+    f.families.insert(FontFamily::Proportional, with("quicksand"));
+    f.families.insert(FontFamily::Name("bold".into()), with("quicksand-bold"));
+    ctx.set_fonts(f);
+}
+
+/// Bold text (egui's `.strong()` only changes the color).
+pub fn bold(text: impl Into<String>) -> RichText {
+    RichText::new(text).family(egui::FontFamily::Name("bold".into()))
+}
+
 fn style(ctx: &egui::Context) {
+    fonts(ctx);
     use egui::{FontFamily::Proportional, FontId, TextStyle::*};
     ctx.all_styles_mut(|s| {
         s.text_styles.insert(Body, FontId::new(15.0, Proportional));
@@ -109,7 +139,7 @@ impl eframe::App for App {
                 ui.spacing_mut().item_spacing.x = 20.0;
                 for (t, name) in TABS {
                     let selected = self.tab == t;
-                    let text = RichText::new(name).size(15.0).strong();
+                    let text = bold(name).size(15.0);
                     let text = if selected { text.color(ACCENT) } else { text };
                     let r = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
                     if selected {

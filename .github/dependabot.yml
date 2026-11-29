@@ -11,6 +11,9 @@ updates:
       # 4.x breaks test discovery with Avalonia.Headless.XUnit 12.x
       - dependency-name: xunit.v3
         update-types: ["version-update:semver-major"]
+      # 8.x has a commercial license; tests are pinned to 7.2.2
+      - dependency-name: FluentAssertions
+        versions: [">=8.0.0"]
   - package-ecosystem: cargo
     directory: /pdfchopper-rs
     schedule:

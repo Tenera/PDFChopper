@@ -53,6 +53,7 @@ jobs:
           --self-contained
           /p:PublishSingleFile=true
           /p:PublishAot=false
+          /p:PublishReadyToRun=true
           /p:IncludeNativeLibrariesForSelfExtract=true
           /p:DebugType=none
           --output publish/${{ matrix.name }}

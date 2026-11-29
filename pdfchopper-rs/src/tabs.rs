@@ -1,11 +1,15 @@
 use crate::pdf::{self, Source};
 use crate::{ACCENT, Status};
-use eframe::egui::{self, Button, ComboBox, DragValue, RichText, TextEdit, Ui};
+use eframe::egui::{self, Align, Align2, Button, ComboBox, DragValue, FontId, Layout, RichText, Sense, TextEdit, Ui, vec2};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
 // shortcut: file dialogs and PDF work run on the UI thread, so huge files freeze the window
 // briefly; move to a worker thread if that becomes noticeable.
+
+const BTN_W: f32 = 140.0;
+const ROW_H: f32 = 26.0;
+const NUM_W: f32 = 80.0;
 
 fn pdf_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter("PDF", &["pdf"])
@@ -33,29 +37,121 @@ fn page_count(path: &Path, status: &mut Status) -> Option<u32> {
     }
 }
 
-fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
-    let b = Button::new(RichText::new(text).strong().color(egui::Color32::WHITE))
-        .fill(ACCENT)
-        .min_size(egui::vec2(120.0, 32.0));
-    ui.add_enabled(enabled, b).clicked()
-}
-
-fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::group(ui.style())
-        .corner_radius(10)
-        .inner_margin(12)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).strong());
-            ui.add_space(4.0);
-            add(ui);
-        });
-}
-
 fn run(status: &mut Status, ok: &str, r: Result<(), Box<dyn Error>>) {
     match r {
         Ok(()) => status.ok(ok),
         Err(e) => status.err(format!("Error: {e}")),
+    }
+}
+
+// ---------- building blocks ----------
+
+/// Action button, bottom-left of a tab (like the Avalonia version).
+fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
+    let b = Button::new(RichText::new(text).strong().color(egui::Color32::WHITE)).fill(ACCENT);
+    ui.add_enabled(enabled, |ui: &mut Ui| ui.add_sized([BTN_W, 32.0], b)).clicked()
+}
+
+fn side_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
+    ui.add_enabled(enabled, |ui: &mut Ui| ui.add_sized([BTN_W, 30.0], Button::new(text))).clicked()
+}
+
+/// A fixed-width, vertically centered cell.
+fn cell<R>(ui: &mut Ui, w: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(w, ROW_H), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(vec2(w, ROW_H));
+        add(ui)
+    })
+    .inner
+}
+
+fn header(ui: &mut Ui, w: f32, text: &str) {
+    cell(ui, w, |ui| ui.label(RichText::new(text).strong()));
+}
+
+/// Selectable, left-aligned, clipped text row. Returns true when clicked.
+fn row_label(ui: &mut Ui, w: f32, selected: bool, text: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
+    let radius = egui::CornerRadius::same(4);
+    if selected {
+        ui.painter().rect_filled(rect, radius, ui.visuals().selection.bg_fill);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, radius, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let color = if selected { egui::Color32::WHITE } else { ui.visuals().text_color() };
+    ui.painter().with_clip_rect(rect).text(
+        rect.left_center() + vec2(6.0, 0.0),
+        Align2::LEFT_CENTER,
+        text,
+        FontId::proportional(15.0),
+        color,
+    );
+    resp.clicked()
+}
+
+fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    egui::Frame::group(ui.style())
+        .corner_radius(8)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).strong());
+            add(ui);
+        });
+}
+
+/// Bordered table area on the left, 140px button column on the right; fills the tab height
+/// minus room for the action button. Both parts get the state as a parameter, so they can
+/// both mutate it.
+fn list_layout<S>(
+    ui: &mut Ui,
+    state: &mut S,
+    table: impl FnOnce(&mut Ui, &mut S),
+    buttons: impl FnOnce(&mut Ui, &mut S),
+) {
+    let h = (ui.available_height() - 48.0).max(140.0);
+    ui.horizontal_top(|ui| {
+        let w = (ui.available_width() - BTN_W - ui.spacing().item_spacing.x).max(240.0);
+        ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Min), |ui| {
+            egui::Frame::new()
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .corner_radius(6)
+                .inner_margin(6)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(h - 14.0);
+                    table(ui, state);
+                });
+        });
+        ui.vertical(|ui| {
+            ui.set_width(BTN_W);
+            buttons(ui, state);
+        });
+    });
+}
+
+/// Delete / Delete all (/ Up / Down) buttons for a list, in the Avalonia order.
+fn list_buttons<T>(ui: &mut Ui, items: &mut Vec<T>, sel: &mut Option<usize>, reorderable: bool) {
+    let i = sel.filter(|&i| i < items.len());
+    if side_button(ui, "Delete", i.is_some()) {
+        items.remove(i.unwrap());
+        *sel = None;
+    }
+    if side_button(ui, "Delete all", !items.is_empty()) {
+        items.clear();
+        *sel = None;
+    }
+    if reorderable {
+        if side_button(ui, "Up", i.is_some_and(|i| i > 0)) {
+            let i = i.unwrap();
+            items.swap(i, i - 1);
+            *sel = Some(i - 1);
+        }
+        if side_button(ui, "Down", i.is_some_and(|i| i + 1 < items.len())) {
+            let i = i.unwrap();
+            items.swap(i, i + 1);
+            *sel = Some(i + 1);
+        }
     }
 }
 
@@ -67,19 +163,18 @@ pub struct Picked {
     pages: u32,
 }
 
-/// Single-file picker card. Returns true when a new file was picked.
+/// Path / Filename / # pages card with a "..." button. Returns true when a new file was picked.
 fn file_card(ui: &mut Ui, title: &str, file: &mut Option<Picked>, status: &mut Status) -> bool {
     let mut changed = false;
     card(ui, title, |ui| {
+        let path = file.as_ref().map_or(String::new(), |f| f.path.display().to_string());
+        let name = file.as_ref().map_or(String::new(), |f| file_name(&f.path));
+        let pages = file.as_ref().map_or(String::new(), |f| f.pages.to_string());
         ui.horizontal(|ui| {
-            let text = file.as_ref().map_or(String::new(), |f| f.path.display().to_string());
-            let w = (ui.available_width() - 100.0).max(100.0);
-            ui.add(
-                TextEdit::singleline(&mut text.as_str())
-                    .desired_width(w)
-                    .hint_text("No file selected"),
-            );
-            if ui.button("Browse…").clicked() {
+            cell(ui, 70.0, |ui| ui.label("Path:"));
+            let w = (ui.available_width() - 40.0 - ui.spacing().item_spacing.x).max(100.0);
+            ui.add_sized([w, 24.0], TextEdit::singleline(&mut path.as_str()));
+            if ui.add_sized([40.0, 24.0], Button::new("...")).clicked() {
                 if let Some(p) = pdf_dialog().pick_file() {
                     if let Some(pages) = page_count(&p, status) {
                         *file = Some(Picked { path: p, pages });
@@ -88,9 +183,13 @@ fn file_card(ui: &mut Ui, title: &str, file: &mut Option<Picked>, status: &mut S
                 }
             }
         });
-        if let Some(f) = file {
-            ui.weak(format!("{} · {} pages", file_name(&f.path), f.pages));
-        }
+        ui.horizontal(|ui| {
+            cell(ui, 70.0, |ui| ui.label("Filename:"));
+            let w = (ui.available_width() - 150.0).max(100.0);
+            ui.add_sized([w, 24.0], TextEdit::singleline(&mut name.as_str()));
+            cell(ui, 60.0, |ui| ui.label("# pages:"));
+            ui.add_sized([40.0, 24.0], TextEdit::singleline(&mut pages.as_str()));
+        });
     });
     changed
 }
@@ -111,56 +210,36 @@ impl Entry {
 }
 
 fn range_cells(ui: &mut Ui, start: &mut u32, end: &mut u32, pages: u32) {
-    ui.add(DragValue::new(start).range(1..=*end));
-    ui.add(DragValue::new(end).range(*start..=pages));
+    cell(ui, NUM_W, |ui| ui.add(DragValue::new(start).range(1..=*end)));
+    cell(ui, NUM_W, |ui| ui.add(DragValue::new(end).range(*start..=pages)));
 }
 
-/// Row selection plus up/down/delete/clear buttons for a list of items.
-fn list_buttons<T>(ui: &mut Ui, items: &mut Vec<T>, sel: &mut Option<usize>, reorderable: bool) {
-    let i = sel.filter(|&i| i < items.len());
-    if reorderable {
-        if ui.add_enabled(i.is_some_and(|i| i > 0), Button::new("Up")).clicked() {
-            let i = i.unwrap();
-            items.swap(i, i - 1);
-            *sel = Some(i - 1);
+/// Columns: Path | (Pages) | Start | End.
+fn entry_table(ui: &mut Ui, items: &mut [Entry], sel: &mut Option<usize>, show_pages: bool) {
+    let numeric = if show_pages { 3.0 } else { 2.0 };
+    let sp = ui.spacing().item_spacing.x;
+    let path_w = (ui.available_width() - numeric * (NUM_W + sp) - sp).max(100.0);
+    ui.horizontal(|ui| {
+        header(ui, path_w, "Path");
+        if show_pages {
+            header(ui, NUM_W, "Pages");
         }
-        if ui.add_enabled(i.is_some_and(|i| i + 1 < items.len()), Button::new("Down")).clicked() {
-            let i = i.unwrap();
-            items.swap(i, i + 1);
-            *sel = Some(i + 1);
-        }
-    }
-    if ui.add_enabled(i.is_some(), Button::new("Delete")).clicked() {
-        items.remove(i.unwrap());
-        *sel = None;
-    }
-    if ui.add_enabled(!items.is_empty(), Button::new("Delete all")).clicked() {
-        items.clear();
-        *sel = None;
-    }
-}
-
-fn entry_grid(ui: &mut Ui, id: &str, items: &mut [Entry], sel: &mut Option<usize>, full_path: bool) {
-    if items.is_empty() {
-        ui.weak("Nothing added yet. Use Add to get started.");
-        return;
-    }
-    egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-        egui::Grid::new(id).striped(true).num_columns(4).min_col_width(60.0).show(ui, |ui| {
-            for h in ["File", "Pages", "Start", "End"] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
-            for (i, e) in items.iter_mut().enumerate() {
-                let name = if full_path { e.path.display().to_string() } else { file_name(&e.path) };
-                if ui.selectable_label(*sel == Some(i), name).clicked() {
+        header(ui, NUM_W, "Start");
+        header(ui, NUM_W, "End");
+    });
+    ui.separator();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        for (i, e) in items.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                if row_label(ui, path_w, *sel == Some(i), &e.path.display().to_string()) {
                     *sel = Some(i);
                 }
-                ui.label(e.pages.to_string());
+                if show_pages {
+                    cell(ui, NUM_W, |ui| ui.label(e.pages.to_string()));
+                }
                 range_cells(ui, &mut e.start, &mut e.end, e.pages);
-                ui.end_row();
-            }
-        });
+            });
+        }
     });
 }
 
@@ -177,23 +256,26 @@ impl FileList {
         &mut self,
         ui: &mut Ui,
         status: &mut Status,
-        id: &str,
         action: &str,
         default_name: &str,
+        reorderable: bool,
         run_fn: fn(&[Source], &Path) -> Result<(), Box<dyn Error>>,
     ) {
-        ui.horizontal(|ui| {
-            if ui.button("Add").clicked() {
-                for p in pdf_dialog().pick_files().unwrap_or_default() {
-                    if let Some(pages) = page_count(&p, status) {
-                        self.items.push(Entry::new(p, pages));
+        list_layout(
+            ui,
+            self,
+            |ui, s| entry_table(ui, &mut s.items, &mut s.sel, true),
+            |ui, s| {
+                if side_button(ui, "Add", true) {
+                    for p in pdf_dialog().pick_files().unwrap_or_default() {
+                        if let Some(pages) = page_count(&p, status) {
+                            s.items.push(Entry::new(p, pages));
+                        }
                     }
                 }
-            }
-            list_buttons(ui, &mut self.items, &mut self.sel, true);
-        });
-        entry_grid(ui, id, &mut self.items, &mut self.sel, true);
-        ui.add_space(8.0);
+                list_buttons(ui, &mut s.items, &mut s.sel, reorderable);
+            },
+        );
         if primary_button(ui, action, self.items.len() > 1) {
             if let Some(out) = pdf_dialog().set_file_name(default_name).save_file() {
                 let sources: Vec<Source> = self
@@ -212,8 +294,7 @@ pub struct Merge(pub FileList);
 
 impl Merge {
     pub fn ui(&mut self, ui: &mut Ui, status: &mut Status) {
-        ui.label("Merge multiple PDF documents:");
-        self.0.ui(ui, status, "merge", "Merge", "Merged.pdf", pdf::merge);
+        self.0.ui(ui, status, "Merge", "Merged.pdf", true, pdf::merge);
     }
 }
 
@@ -223,7 +304,7 @@ pub struct Interleave(pub FileList);
 impl Interleave {
     pub fn ui(&mut self, ui: &mut Ui, status: &mut Status) {
         ui.label("Interleave the pages of multiple PDF documents:");
-        self.0.ui(ui, status, "interleave", "Interleave", "Interleaved.pdf", pdf::interleave);
+        self.0.ui(ui, status, "Interleave", "Interleaved.pdf", false, pdf::interleave);
     }
 }
 
@@ -242,22 +323,24 @@ impl Split {
             self.extracts.clear();
             self.sel = None;
         }
-        ui.add_space(6.0);
         ui.label("Extracts:");
-        ui.horizontal(|ui| {
-            if ui.add_enabled(self.file.is_some(), Button::new("Add")).clicked() {
-                if let (Some(f), Some(out)) = (&self.file, pdf_dialog().set_file_name("Extract.pdf").save_file()) {
-                    if self.extracts.iter().any(|e| e.path == out) {
-                        status.warn("A file with the same path is already in the list of extracts.");
-                    } else {
-                        self.extracts.push(Entry::new(out, f.pages));
+        list_layout(
+            ui,
+            self,
+            |ui, s| entry_table(ui, &mut s.extracts, &mut s.sel, false),
+            |ui, s| {
+                if side_button(ui, "Add", s.file.is_some()) {
+                    if let (Some(f), Some(out)) = (&s.file, pdf_dialog().set_file_name("Extract.pdf").save_file()) {
+                        if s.extracts.iter().any(|e| e.path == out) {
+                            status.warn("A file with the same path is already in the list of extracts.");
+                        } else {
+                            s.extracts.push(Entry::new(out, f.pages));
+                        }
                     }
                 }
-            }
-            list_buttons(ui, &mut self.extracts, &mut self.sel, false);
-        });
-        entry_grid(ui, "split", &mut self.extracts, &mut self.sel, true);
-        ui.add_space(8.0);
+                list_buttons(ui, &mut s.extracts, &mut s.sel, false);
+            },
+        );
         let ready = self.file.is_some() && !self.extracts.is_empty();
         if primary_button(ui, "Split", ready) {
             let input = &self.file.as_ref().unwrap().path;
@@ -290,38 +373,49 @@ impl Rotate {
             self.parts.clear();
             self.sel = None;
         }
-        ui.add_space(6.0);
         ui.label("Pages to rotate:");
-        ui.horizontal(|ui| {
-            if ui.add_enabled(self.file.is_some(), Button::new("Add")).clicked() {
-                let pages = self.file.as_ref().unwrap().pages;
-                self.parts.push(RotPart { pages, start: 1, end: pages, turns: 1 });
-            }
-            list_buttons(ui, &mut self.parts, &mut self.sel, false);
-        });
-        egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
-            egui::Grid::new("rotate").striped(true).num_columns(3).min_col_width(60.0).show(ui, |ui| {
-                for h in ["Start", "End", "Rotation (clockwise)"] {
-                    ui.label(RichText::new(h).strong());
-                }
-                ui.end_row();
-                for (i, p) in self.parts.iter_mut().enumerate() {
-                    range_cells(ui, &mut p.start, &mut p.end, p.pages);
-                    let r = ComboBox::from_id_salt(("rot", i))
-                        .selected_text(format!("{}°", p.turns * 90))
-                        .show_ui(ui, |ui| {
-                            for t in 0..4 {
-                                ui.selectable_value(&mut p.turns, t, format!("{}°", t * 90));
+        list_layout(
+            ui,
+            self,
+            |ui, s| {
+                let sp = ui.spacing().item_spacing.x;
+                let part_w = (ui.available_width() - 3.5 * NUM_W - 4.0 * sp).max(60.0);
+                ui.horizontal(|ui| {
+                    header(ui, part_w, "Part");
+                    header(ui, NUM_W, "Start");
+                    header(ui, NUM_W, "End");
+                    header(ui, NUM_W * 1.5, "Rotation");
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    for (i, p) in s.parts.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            if row_label(ui, part_w, s.sel == Some(i), &format!("Part {}", i + 1)) {
+                                s.sel = Some(i);
                             }
+                            range_cells(ui, &mut p.start, &mut p.end, p.pages);
+                            cell(ui, NUM_W * 1.5, |ui| {
+                                ComboBox::from_id_salt(("rot", i))
+                                    .selected_text(format!("{}° clockwise", p.turns * 90))
+                                    .width(NUM_W)
+                                    .show_ui(ui, |ui| {
+                                        for t in 0..4 {
+                                            ui.selectable_value(&mut p.turns, t, format!("{}°", t * 90));
+                                        }
+                                    });
+                            });
                         });
-                    if r.response.clicked() {
-                        self.sel = Some(i);
                     }
-                    ui.end_row();
+                });
+            },
+            |ui, s| {
+                if side_button(ui, "Add", s.file.is_some()) {
+                    let pages = s.file.as_ref().unwrap().pages;
+                    s.parts.push(RotPart { pages, start: 1, end: pages, turns: 1 });
                 }
-            });
-        });
-        ui.add_space(8.0);
+                list_buttons(ui, &mut s.parts, &mut s.sel, false);
+            },
+        );
         let ready = self.file.is_some() && !self.parts.is_empty();
         if primary_button(ui, "Rotate", ready) {
             if let Some(out) = pdf_dialog().set_file_name("Rotated.pdf").save_file() {
@@ -345,13 +439,11 @@ pub struct Reorder {
 impl Reorder {
     pub fn ui(&mut self, ui: &mut Ui, status: &mut Status) {
         ui.label("Reorder the pages of a recto-verso PDF document after scanning:");
-        ui.weak("• Recto scan: scan with the auto feeder → odd pages (1, 3, 5, …)");
-        ui.weak("• Verso scan: scan the stack as it comes out → even pages in reverse order (10, 8, 6, …)");
-        ui.add_space(6.0);
+        ui.label("• Recto scan: scan the document with the auto feeder => odd pages (1, 3, 5, ...)");
+        ui.label("• Verso scan: scan the document as it comes out after the first scan => even pages in reverse order (10, 8, 6, ...)");
+        ui.label("Select both files and click the Reorder button to merge them in the correct order.");
         file_card(ui, "Recto file (odd pages)", &mut self.recto, status);
-        ui.add_space(6.0);
         file_card(ui, "Verso file (even pages, reverse order)", &mut self.verso, status);
-        ui.add_space(8.0);
         let ready = self.recto.is_some() && self.verso.is_some();
         if primary_button(ui, "Reorder", ready) {
             let (recto, verso) = (&self.recto.as_ref().unwrap().path, &self.verso.as_ref().unwrap().path);
@@ -365,16 +457,27 @@ impl Reorder {
 
 // ---------- about ----------
 
-pub fn about(ui: &mut Ui) {
+pub fn about(ui: &mut Ui, logo: &mut Option<egui::TextureHandle>) {
+    let tex = logo.get_or_insert_with(|| {
+        let img = image::load_from_memory(include_bytes!("../assets/Logo.png"))
+            .expect("embedded logo is valid")
+            .into_rgba8();
+        let size = [img.width() as usize, img.height() as usize];
+        ui.ctx().load_texture(
+            "logo",
+            egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()),
+            Default::default(),
+        )
+    });
     ui.vertical_centered(|ui| {
-        ui.add_space(40.0);
-        ui.label(RichText::new("PDF Chopper").heading().strong().color(ACCENT));
-        ui.weak(format!("version {}", env!("CARGO_PKG_VERSION")));
+        ui.add_space(30.0);
+        ui.add(egui::Image::new(&*tex).fit_to_exact_size(vec2(225.0, 101.0)));
         ui.add_space(20.0);
         ui.label("Developed by Tenera IT using:");
         ui.label("• Rust + egui");
         ui.label("• lopdf");
         ui.add_space(10.0);
         ui.label("Released \"as is\" and free to use.");
+        ui.weak(format!("version {}", env!("CARGO_PKG_VERSION")));
     });
 }

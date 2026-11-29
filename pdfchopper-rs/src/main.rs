@@ -63,6 +63,7 @@ struct App {
     rotate: tabs::Rotate,
     interleave: tabs::Interleave,
     reorder: tabs::Reorder,
+    logo: Option<egui::TextureHandle>,
 }
 
 fn style(ctx: &egui::Context) {
@@ -83,6 +84,11 @@ fn style(ctx: &egui::Context) {
         s.visuals.selection.stroke.color = Color32::WHITE;
         s.visuals.window_corner_radius = egui::CornerRadius::same(12);
     });
+    // Thin borders on buttons and text boxes so they stand out on the light panel.
+    ctx.style_mut_of(egui::Theme::Light, |s| {
+        s.visuals.extreme_bg_color = Color32::WHITE;
+        s.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_gray(205));
+    });
 }
 
 impl eframe::App for App {
@@ -100,28 +106,40 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("PDF Chopper").heading().strong().color(ACCENT));
+                ui.spacing_mut().item_spacing.x = 20.0;
+                for (t, name) in TABS {
+                    let selected = self.tab == t;
+                    let text = RichText::new(name).size(15.0).strong();
+                    let text = if selected { text.color(ACCENT) } else { text };
+                    let r = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+                    if selected {
+                        let y = r.rect.bottom() + 3.0;
+                        ui.painter().line_segment(
+                            [egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)],
+                            egui::Stroke::new(2.5, ACCENT),
+                        );
+                    }
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.tab = t;
+                    }
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let dark = ui.visuals().dark_mode;
-                    if ui.button(if dark { "Light" } else { "Dark" }).clicked() {
+                    let btn = ui.button(if dark { "☀" } else { "🌙" });
+                    if btn.on_hover_text("Toggle theme").clicked() {
                         ui.ctx().set_theme(if dark { egui::Theme::Light } else { egui::Theme::Dark });
                     }
                 });
             });
-            ui.horizontal(|ui| {
-                for (t, name) in TABS {
-                    ui.selectable_value(&mut self.tab, t, RichText::new(name).size(15.0));
-                }
-            });
-            ui.separator();
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
+            ui.add_space(10.0);
+            match self.tab {
                 Tab::Merge => self.merge.ui(ui, &mut self.status),
                 Tab::Split => self.split.ui(ui, &mut self.status),
                 Tab::Rotate => self.rotate.ui(ui, &mut self.status),
                 Tab::Interleave => self.interleave.ui(ui, &mut self.status),
                 Tab::Reorder => self.reorder.ui(ui, &mut self.status),
-                Tab::About => tabs::about(ui),
-            });
+                Tab::About => tabs::about(ui, &mut self.logo),
+            }
         });
     }
 }
@@ -138,8 +156,8 @@ fn main() -> eframe::Result {
         "PDF Chopper",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_inner_size([760.0, 560.0])
-                .with_min_inner_size([560.0, 420.0])
+                .with_inner_size([960.0, 560.0])
+                .with_min_inner_size([720.0, 480.0])
                 .with_icon(window_icon()),
             ..Default::default()
         },
@@ -153,6 +171,7 @@ fn main() -> eframe::Result {
                 rotate: Default::default(),
                 interleave: Default::default(),
                 reorder: Default::default(),
+                logo: None,
             }))
         }),
     )

@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Days since 1970-01-01 -> (year, month, day), proleptic Gregorian (Hinnant's algorithm).
@@ -23,17 +22,9 @@ fn main() {
             .expect("failed to embed icon");
     }
 
-    // Footer info. shortcut: no rerun-if-changed, so the date/commit refresh whenever any
-    // package file changes (every real build); add git-ref tracking if that ever misleads.
+    // Footer build date. shortcut: no rerun-if-changed, so it refreshes whenever any package file
+    // changes (every real build); add explicit tracking if that ever misleads.
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let (y, m, d) = civil(secs / 86_400);
     println!("cargo:rustc-env=BUILD_DATE={y:04}-{m:02}-{d:02}");
-
-    let git = Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map_or_else(|| "unknown".to_string(), |o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-    println!("cargo:rustc-env=GIT_HASH={git}");
 }

@@ -135,10 +135,9 @@ impl eframe::App for App {
                 ui.label(RichText::new(format!("{icon}{}", self.status.msg)).color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.weak(format!(
-                        "PDF Chopper v{} · built {} · {}",
+                        "PDF Chopper v{} · built {} · Tenera IT",
                         env!("CARGO_PKG_VERSION"),
                         env!("BUILD_DATE"),
-                        env!("GIT_HASH"),
                     ));
                 });
             });

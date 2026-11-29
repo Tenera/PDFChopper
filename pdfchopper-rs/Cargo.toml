@@ -3,6 +3,10 @@ name = "pdfchopper-rs"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "pdfchopper"
+path = "src/main.rs"
+
 [dependencies]
 eframe = "0.37.0"
 image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }

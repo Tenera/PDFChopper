@@ -1,5 +1,5 @@
 use lopdf::{Document, Object, ObjectId, dictionary};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::error::Error;
 use std::path::Path;
 
@@ -27,7 +27,7 @@ fn pick(src: usize, page: u32) -> Pick {
 }
 
 pub fn page_count(path: &Path) -> Res<usize> {
-    Ok(Document::load(path)?.get_pages().len())
+    Ok(load(path)?.get_pages().len())
 }
 
 pub fn merge(sources: &[Source], out: &Path) -> Res<()> {
@@ -108,6 +108,65 @@ fn paths<'a>(sources: &[Source<'a>]) -> Vec<&'a Path> {
     sources.iter().map(|s| s.path).collect()
 }
 
+/// Number of references that point at objects that were not loaded.
+fn dangling_refs(d: &Document) -> usize {
+    fn walk(o: &Object, d: &Document, n: &mut usize) {
+        match o {
+            Object::Reference(id) => *n += usize::from(!d.objects.contains_key(id)),
+            Object::Array(a) => a.iter().for_each(|x| walk(x, d, n)),
+            Object::Dictionary(m) => m.iter().for_each(|(_, v)| walk(v, d, n)),
+            Object::Stream(s) => s.dict.iter().for_each(|(_, v)| walk(v, d, n)),
+            _ => {}
+        }
+    }
+    let mut n = 0;
+    d.objects.values().for_each(|o| walk(o, d, &mut n));
+    n
+}
+
+/// Some scanners write a tab (or spaces) before `endstream`. lopdf then silently drops the whole
+/// stream object, which leaves the page without content. Returns the bytes with that
+/// whitespace removed, or None if there was nothing to remove.
+fn strip_blanks_before_endstream(raw: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(raw.len());
+    let (mut changed, mut i) = (false, 0);
+    while i < raw.len() {
+        if raw[i] == b'\n' || raw[i] == b'\r' {
+            let mut j = i + 1;
+            while j < raw.len() && (raw[j] == b' ' || raw[j] == b'\t') {
+                j += 1;
+            }
+            if j > i + 1 && raw[j..].starts_with(b"endstream") {
+                out.push(raw[i]);
+                i = j;
+                changed = true;
+                continue;
+            }
+        }
+        out.push(raw[i]);
+        i += 1;
+    }
+    changed.then_some(out)
+}
+
+/// Load a PDF; if it has unresolved references, retry with the scanner `endstream` quirk fixed
+/// and keep whichever load resolves more.
+fn load(path: &Path) -> Res<Document> {
+    let raw = std::fs::read(path)?;
+    let doc = Document::load_mem(&raw)?;
+    if dangling_refs(&doc) == 0 {
+        return Ok(doc);
+    }
+    if let Some(fixed) = strip_blanks_before_endstream(&raw) {
+        if let Ok(retry) = Document::load_mem(&fixed) {
+            if dangling_refs(&retry) < dangling_refs(&doc) {
+                return Ok(retry);
+            }
+        }
+    }
+    Ok(doc)
+}
+
 fn inherited(d: &Document, page: ObjectId) -> Vec<(Vec<u8>, Object)> {
     let mut found: Vec<(Vec<u8>, Object)> = Vec::new();
     let (mut cur, mut hops) = (page, 0);
@@ -136,7 +195,15 @@ fn combine(paths: &[&Path], picks: &[Pick], out: &Path) -> Res<()> {
     let mut sources: Vec<BTreeMap<u32, ObjectId>> = Vec::new();
 
     for p in paths {
-        let mut d = Document::load(p)?;
+        let mut d = load(p)?;
+        // A reference to an object that was not loaded must not survive renumbering: it could end
+        // up pointing at a different object. Turn it into null instead.
+        let known: HashSet<ObjectId> = d.objects.keys().copied().collect();
+        d.traverse_objects(|o| {
+            if matches!(o, Object::Reference(id) if !known.contains(id)) {
+                *o = Object::Null;
+            }
+        });
         d.renumber_objects_with(next_id);
         next_id = d.max_id + 1;
         let pages = d.get_pages();
@@ -166,6 +233,19 @@ fn combine(paths: &[&Path], picks: &[Pick], out: &Path) -> Res<()> {
             .and_then(|m| m.get(&p.page))
             .ok_or_else(|| format!("page {} does not exist", p.page))?;
         if let Some(Object::Dictionary(page)) = doc.objects.get_mut(&id) {
+            let lost = match page.get(b"Contents") {
+                Ok(Object::Null) => true,
+                Ok(Object::Array(a)) => a.iter().any(|x| matches!(x, Object::Null)),
+                _ => false,
+            };
+            if lost {
+                return Err(format!(
+                    "Page {} of '{}' has missing content (the file looks damaged); not writing a blank page.",
+                    p.page,
+                    paths[p.src].file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
+                )
+                .into());
+            }
             page.set("Parent", Object::Reference(pages_id));
             if p.rotate % 360 != 0 {
                 let current = page.get(b"Rotate").and_then(Object::as_i64).unwrap_or(0);
@@ -315,5 +395,68 @@ mod tests {
         let o = out("h-out");
         merge(&[Source { path: &a, start: 1, end: 2 }], &o).unwrap();
         assert_eq!(ids(&o), [7, 7]);
+    }
+
+    /// Hand-built one-page PDF (offsets are exact). `quirk` puts a tab before `endstream` like some
+    /// scanners do; `contents_ref` lets a test point /Contents at a missing object.
+    fn raw_pdf(content: &str, quirk: bool, contents_ref: u32) -> Vec<u8> {
+        let tab = if quirk { "\t" } else { "" };
+        let objs = [
+            "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
+            format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents {contents_ref} 0 R>>"),
+        ];
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+        }
+        offsets.push(out.len());
+        let len = content.len();
+        out.extend(format!("4 0 obj\n<</Length {len}>>\nstream\n{content}\n{tab}endstream\nendobj\n").bytes());
+        let xref = out.len();
+        out.extend(b"xref\n0 5\n0000000000 65535 f \n");
+        for o in offsets {
+            out.extend(format!("{o:010} 00000 n \n").bytes());
+        }
+        out.extend(format!("trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        out
+    }
+
+    fn write_raw(name: &str, bytes: &[u8]) -> PathBuf {
+        let path = out(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn page_contents(path: &Path) -> Vec<Vec<u8>> {
+        let d = Document::load(path).unwrap();
+        d.get_pages().values().map(|&id| d.get_page_content(id).trim_ascii_end().to_vec()).collect()
+    }
+
+    #[test]
+    fn scanner_tab_before_endstream_keeps_page_content() {
+        let bytes = raw_pdf("q /ImA Do Q", true, 4);
+        // documents the lopdf problem: loaded as-is, the content stream is silently lost
+        assert!(dangling_refs(&Document::load_mem(&bytes).unwrap()) > 0);
+
+        let a = write_raw("q1", &bytes);
+        let b = write_raw("q2", &raw_pdf("q /ImB Do Q", false, 4));
+        let o = out("q-out");
+        merge(
+            &[Source { path: &a, start: 1, end: 1 }, Source { path: &b, start: 1, end: 1 }],
+            &o,
+        )
+        .unwrap();
+        assert_eq!(page_contents(&o), [b"q /ImA Do Q".to_vec(), b"q /ImB Do Q".to_vec()]);
+    }
+
+    #[test]
+    fn missing_page_content_is_an_error_not_a_blank_page() {
+        let a = write_raw("d1", &raw_pdf("q /ImA Do Q", false, 9));
+        let o = out("d-out");
+        let err = merge(&[Source { path: &a, start: 1, end: 1 }], &o).unwrap_err();
+        assert!(err.to_string().contains("missing content"), "{err}");
     }
 }

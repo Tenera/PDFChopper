@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 // briefly; move to a worker thread if that becomes noticeable.
 
 const BTN_W: f32 = 140.0;
-const ROW_H: f32 = 26.0;
+// Every row is exactly this tall, at least as tall as the biggest widget (DragValue ~31px); a taller
+// widget would grow its cell and push the next cell down.
+const ROW_H: f32 = 32.0;
 const NUM_W: f32 = 80.0;
 
 fn pdf_dialog() -> rfd::FileDialog {
@@ -54,6 +56,20 @@ fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
 
 fn side_button(ui: &mut Ui, text: &str, enabled: bool) -> bool {
     ui.add_enabled(enabled, |ui: &mut Ui| ui.add_sized([BTN_W, 30.0], Button::new(text))).clicked()
+}
+
+/// A fixed-height row; children are centered in it. (egui's `horizontal` grows with the tallest
+/// widget so far, which puts later widgets a few pixels lower.)
+fn row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), ROW_H),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_height(ROW_H);
+            add(ui)
+        },
+    )
+    .inner
 }
 
 /// A fixed-width, vertically centered cell.
@@ -109,7 +125,7 @@ fn list_layout<S>(
     table: impl FnOnce(&mut Ui, &mut S),
     buttons: impl FnOnce(&mut Ui, &mut S),
 ) {
-    let h = (ui.available_height() - 48.0).max(140.0);
+    let h = (ui.available_height() - 42.0).max(140.0);
     ui.horizontal_top(|ui| {
         let w = (ui.available_width() - BTN_W - ui.spacing().item_spacing.x).max(240.0);
         ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Min), |ui| {
@@ -170,11 +186,11 @@ fn file_card(ui: &mut Ui, title: &str, file: &mut Option<Picked>, status: &mut S
         let path = file.as_ref().map_or(String::new(), |f| f.path.display().to_string());
         let name = file.as_ref().map_or(String::new(), |f| file_name(&f.path));
         let pages = file.as_ref().map_or(String::new(), |f| f.pages.to_string());
-        ui.horizontal(|ui| {
+        row(ui, |ui| {
             cell(ui, 70.0, |ui| ui.label("Path:"));
             let w = (ui.available_width() - 40.0 - ui.spacing().item_spacing.x).max(100.0);
-            ui.add_sized([w, 24.0], TextEdit::singleline(&mut path.as_str()));
-            if ui.add_sized([40.0, 24.0], Button::new("...")).clicked() {
+            ui.add_sized([w, 26.0], TextEdit::singleline(&mut path.as_str()));
+            if ui.add_sized([40.0, 26.0], Button::new("...")).clicked() {
                 if let Some(p) = pdf_dialog().pick_file() {
                     if let Some(pages) = page_count(&p, status) {
                         *file = Some(Picked { path: p, pages });
@@ -183,12 +199,12 @@ fn file_card(ui: &mut Ui, title: &str, file: &mut Option<Picked>, status: &mut S
                 }
             }
         });
-        ui.horizontal(|ui| {
+        row(ui, |ui| {
             cell(ui, 70.0, |ui| ui.label("Filename:"));
             let w = (ui.available_width() - 150.0).max(100.0);
-            ui.add_sized([w, 24.0], TextEdit::singleline(&mut name.as_str()));
+            ui.add_sized([w, 26.0], TextEdit::singleline(&mut name.as_str()));
             cell(ui, 60.0, |ui| ui.label("# pages:"));
-            ui.add_sized([40.0, 24.0], TextEdit::singleline(&mut pages.as_str()));
+            ui.add_sized([40.0, 26.0], TextEdit::singleline(&mut pages.as_str()));
         });
     });
     changed
@@ -219,7 +235,7 @@ fn entry_table(ui: &mut Ui, items: &mut [Entry], sel: &mut Option<usize>, show_p
     let numeric = if show_pages { 3.0 } else { 2.0 };
     let sp = ui.spacing().item_spacing.x;
     let path_w = (ui.available_width() - numeric * (NUM_W + sp) - sp).max(100.0);
-    ui.horizontal(|ui| {
+    row(ui, |ui| {
         header(ui, path_w, "Path");
         if show_pages {
             header(ui, NUM_W, "Pages");
@@ -230,7 +246,7 @@ fn entry_table(ui: &mut Ui, items: &mut [Entry], sel: &mut Option<usize>, show_p
     ui.separator();
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for (i, e) in items.iter_mut().enumerate() {
-            ui.horizontal(|ui| {
+            row(ui, |ui| {
                 if row_label(ui, path_w, *sel == Some(i), &e.path.display().to_string()) {
                     *sel = Some(i);
                 }
@@ -380,7 +396,7 @@ impl Rotate {
             |ui, s| {
                 let sp = ui.spacing().item_spacing.x;
                 let part_w = (ui.available_width() - 3.5 * NUM_W - 4.0 * sp).max(60.0);
-                ui.horizontal(|ui| {
+                row(ui, |ui| {
                     header(ui, part_w, "Part");
                     header(ui, NUM_W, "Start");
                     header(ui, NUM_W, "End");
@@ -389,7 +405,7 @@ impl Rotate {
                 ui.separator();
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     for (i, p) in s.parts.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
+                        row(ui, |ui| {
                             if row_label(ui, part_w, s.sel == Some(i), &format!("Part {}", i + 1)) {
                                 s.sel = Some(i);
                             }

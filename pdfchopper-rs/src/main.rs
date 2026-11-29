@@ -131,10 +131,28 @@ impl eframe::App for App {
                 Level::Err => ("✖ ", Color32::from_rgb(220, 38, 38)),
             };
             ui.add_space(2.0);
-            ui.label(RichText::new(format!("{icon}{}", self.status.msg)).color(color));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{icon}{}", self.status.msg)).color(color));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.weak(format!(
+                        "PDF Chopper v{} · built {} · {}",
+                        env!("CARGO_PKG_VERSION"),
+                        env!("BUILD_DATE"),
+                        env!("GIT_HASH"),
+                    ));
+                });
+            });
+            ui.add_space(2.0);
         });
 
-        egui::CentralPanel::default().show(ui, |ui| {
+        // Less room under the content than egui's default, so the action button sits close to the footer.
+        let frame = egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: 8,
+            bottom: 6,
+        });
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 20.0;
                 for (t, name) in TABS {

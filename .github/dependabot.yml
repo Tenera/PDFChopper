@@ -11,3 +11,7 @@ updates:
       # 4.x breaks test discovery with Avalonia.Headless.XUnit 12.x
       - dependency-name: xunit.v3
         update-types: ["version-update:semver-major"]
+  - package-ecosystem: cargo
+    directory: /pdfchopper-rs
+    schedule:
+      interval: weekly

@@ -10,7 +10,7 @@ path = "src/main.rs"
 [dependencies]
 eframe = "0.37.0"
 image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
-lopdf = { version = "0.47.0", default-features = false }
+lopdf = { version = "0.48.0", default-features = false }
 rfd = "0.18.0"
 
 [profile.release]
